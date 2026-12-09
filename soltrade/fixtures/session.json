@@ -1,0 +1,69 @@
+{
+  "pairs": [
+    {
+      "chainId": "solana",
+      "baseToken": {
+        "address": "fixture-DEMO",
+        "symbol": "DEMO",
+        "name": "Simulated DEMO"
+      },
+      "ageHours": 1,
+      "priceUsd": 0.1,
+      "liquidity": {
+        "usd": 50000
+      },
+      "volume": {
+        "h1": 40000
+      },
+      "txns": {
+        "h1": {
+          "buys": 200,
+          "sells": 100
+        }
+      },
+      "priceChange": {
+        "m5": 2,
+        "h1": 8
+      },
+      "marketCap": 100000
+    },
+    {
+      "chainId": "solana",
+      "baseToken": {
+        "address": "fixture-THIN",
+        "symbol": "THIN",
+        "name": "Simulated THIN"
+      },
+      "ageHours": 1,
+      "priceUsd": 0.1,
+      "liquidity": {
+        "usd": 1000
+      },
+      "volume": {
+        "h1": 40000
+      },
+      "txns": {
+        "h1": {
+          "buys": 200,
+          "sells": 100
+        }
+      },
+      "priceChange": {
+        "m5": 2,
+        "h1": 8
+      },
+      "marketCap": 100000
+    }
+  ],
+  "solUsd": 100,
+  "frames": [
+    {
+      "label": "Discovery and entry",
+      "lamportsPerToken": 1000000
+    },
+    {
+      "label": "Higher exit quote",
+      "lamportsPerToken": 1300000
+    }
+  ]
+}
