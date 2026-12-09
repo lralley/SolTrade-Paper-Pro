@@ -69,7 +69,3 @@ Meme Paper Pro v1.1.0 was a personal project before the assessment. The original
 - [Offline CLI and SQLite recovery, PR #4](https://github.com/lralley/SolTrade-Paper-Pro/pull/4)
 - [Dashboard replay, PR #6](https://github.com/lralley/SolTrade-Paper-Pro/pull/6)
 - [Quote validation and offline risk tests, PR #8](https://github.com/lralley/SolTrade-Paper-Pro/pull/8)
-
-## GenAI acknowledgement
-
-OpenAI ChatGPT helped write this README, develop the refactor, replay interfaces and tests, and prepare GitHub issue and pull-request descriptions. The Windows test results and manual GUI-to-CLI demonstration were verified on the student's machine.
