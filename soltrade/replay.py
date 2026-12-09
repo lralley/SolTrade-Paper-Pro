@@ -1,14 +1,37 @@
 # I acknowledge the use of OpenAI ChatGPT (https://chatgpt.com/) to generate this replay provider.
 """Offline synthetic market and resumable replay session."""
 import json
+import sqlite3
 import time
 from pathlib import Path
 
 from soltrade.common import LAMPORTS, WSOL, Settings
 from soltrade.engine import PaperEngine
 from soltrade.provider import ApiError
+from soltrade.storage import Database
 
 FIXTURE = Path(__file__).with_name("fixtures") / "session.json"
+
+DEFAULT_LEDGER = Path("offline-replay.db")
+
+
+def open_replay(path: Path) -> Database:
+    """Open a dedicated replay ledger for either interface."""
+    if path.exists() and path.stat().st_size:
+        source = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            tag = source.execute("SELECT value FROM meta WHERE key='replay_format'").fetchone()
+            if tag != ("1",):
+                raise ValueError("Choose a dedicated replay database or a new file.")
+        finally:
+            source.close()
+    db = Database(path)
+    try:
+        db.set_meta("replay_format", 1)
+    except BaseException:
+        db.close()
+        raise
+    return db
 
 
 class ReplayMarket:
