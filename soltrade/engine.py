@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from uuid import uuid4
 from typing import Any
 from soltrade.common import LAMPORTS, Settings, WSOL, fnum, iso_now
 from soltrade.storage import Database
@@ -11,9 +12,13 @@ from soltrade.strategy import assess_pair, num_obj
 
 
 class PaperEngine:
-    def __init__(self, db: Database, provider: MarketDataProvider):
+    def __init__(self, db: Database, provider: MarketDataProvider, *, quotes_require_key: bool = True):
         self.db, self.provider = db, provider
+        self.quotes_require_key = quotes_require_key
         self.warned_no_key = False
+
+    def _quotes_available(self, api_key: str) -> bool:
+        return not self.quotes_require_key or bool(api_key.strip())
 
     def run_cycle(self, settings: Settings, api_key: str, launch_feed: list[dict[str, Any]]) -> dict[str, Any]:
         state = self.db.load_state(settings.start_bank_sol)
@@ -21,7 +26,7 @@ class PaperEngine:
         open_positions = state["positions"]
         # Exit management is quote-based and runs even if DEX discovery fails.
         exit_updates = self._manage_positions(state, settings, api_key)
-        if not api_key.strip() and settings.auto_entries and not self.warned_no_key:
+        if not self._quotes_available(api_key) and settings.auto_entries and not self.warned_no_key:
             self.db.add_log("WARN", "No Jupiter API key set. Scanner runs, but automated paper entries require quote-only Jupiter pricing.")
             self.warned_no_key = True
         try:
@@ -46,12 +51,12 @@ class PaperEngine:
                 # Attach current holding state; no price-only exit decisions are made.
                 if row["address"] in state["positions"]:
                     row["entry_status"] = "OPEN PAPER POSITION"
-            cycle_id = iso_now() + f"-{int(time.time() * 1000) % 100000}"
+            cycle_id = uuid4().hex
             if sol_usd:
                 self.db.set_meta("last_sol_usd_reference", sol_usd)
             self.db.set_meta("last_scan_at", iso_now())
 
-            if settings.auto_entries and api_key.strip():
+            if settings.auto_entries and self._quotes_available(api_key):
                 opened = 0
                 entry_checks = 0
                 for row in rows:
@@ -136,7 +141,7 @@ class PaperEngine:
                         state["cash_sol"] -= entry_cost
                         row["entry_status"] = f"PAPER BUY #{trade_id} ({rt_return_pct:+.1f}% immediate quote round-trip)"
                         row["security_status"] = audit.get("status", "UNKNOWN")
-                        self.db.add_log("PAPER", f"PAPER BUY {row['symbol']} size={settings.position_sol:.3f} SOL; token units from Jupiter quote; immediate round-trip {rt_return_pct:+.1f}%; router={buy_quote.get('router')}")
+                        self.db.add_log("PAPER", f"PAPER BUY {row['symbol']} size={settings.position_sol:.3f} SOL; token units from provider quote; immediate round-trip {rt_return_pct:+.1f}%; router={buy_quote.get('router')}")
                         opened += 1
                         if opened >= settings.max_open_positions:
                             break
@@ -152,7 +157,7 @@ class PaperEngine:
                 for row in rows:
                     if row["qualified"] and row["address"] not in state["positions"]:
                         row["entry_status"] = "SCANNER PASS; auto entries paused"
-            elif settings.auto_entries and not api_key.strip():
+            elif settings.auto_entries and not self._quotes_available(api_key):
                 for row in rows:
                     if row["qualified"] and row["address"] not in state["positions"]:
                         row["entry_status"] = "NO ENTRY: Jupiter quote key missing"
@@ -183,7 +188,7 @@ class PaperEngine:
             }
 
     def _manage_positions(self, state: dict[str, Any], settings: Settings, api_key: str) -> int:
-        if not state["positions"] or not api_key.strip():
+        if not state["positions"] or not self._quotes_available(api_key):
             return 0
         closed = 0
         # Quotes use the actual simulated quantity (raw SPL units), not a spot USD ratio.
