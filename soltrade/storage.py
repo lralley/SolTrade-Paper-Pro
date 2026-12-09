@@ -1,18 +1,20 @@
 """SQLite paper-trading ledger and state persistence."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import sqlite3
 import threading
 from pathlib import Path
 from typing import Any
-from soltrade.common import LOG_PATH, fnum, iso_now, jdump
+from soltrade.common import fnum, iso_now, jdump
 
 
 class Database:
     """Small local SQLite ledger; safe to read from the GUI and worker threads."""
 
     def __init__(self, path: Path):
+        self.batch_active = False
         self.path = path
         self.lock = threading.RLock()
         self.conn = sqlite3.connect(str(path), timeout=20, check_same_thread=False)
@@ -87,12 +89,12 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_events_id ON app_events(id DESC);
                 """
             )
-            self.conn.commit()
+            self._commit()
             # Forward-compatible schema check for previous paper-only releases.
             cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(paper_trades)").fetchall()}
             if "entry_price_impact_pct" not in cols:
                 self.conn.execute("ALTER TABLE paper_trades ADD COLUMN entry_price_impact_pct REAL")
-                self.conn.commit()
+                self._commit()
         if self.get_meta("starting_bank_sol") is None:
             self.set_meta("starting_bank_sol", 5.0)
             self.set_meta("cash_sol", 5.0)
@@ -100,6 +102,25 @@ class Database:
             self.set_meta("positions", {})
             self.set_meta("recent_exits", {})
             self.set_meta("equity_peak_sol", 5.0)
+
+    def _commit(self):
+        if not self.batch_active:
+            self.conn.commit()
+
+    @contextmanager
+    def transaction(self):
+        """Commit all ledger changes and the replay cursor as one unit."""
+        with self.lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            self.batch_active = True
+            try:
+                yield
+                self.conn.commit()
+            except BaseException:
+                self.conn.rollback()
+                raise
+            finally:
+                self.batch_active = False
 
     def close(self):
         with self.lock:
@@ -121,7 +142,7 @@ class Database:
                 "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, jdump(value)),
             )
-            self.conn.commit()
+            self._commit()
 
     def load_state(self, requested_start_bank: float) -> dict[str, Any]:
         bank = self.get_meta("starting_bank_sol")
@@ -154,9 +175,9 @@ class Database:
                 (iso_now(), level.upper(), clean),
             )
             self.conn.execute("DELETE FROM app_events WHERE id < (SELECT COALESCE(MAX(id),0)-2000 FROM app_events)")
-            self.conn.commit()
+            self._commit()
         try:
-            with LOG_PATH.open("a", encoding="utf-8") as stream:
+            with self.path.with_suffix(".log").open("a", encoding="utf-8") as stream:
                 stream.write(f"[{iso_now()}] [{level.upper()}] {clean}\n")
         except OSError:
             pass
@@ -172,7 +193,7 @@ class Database:
                 ),
             )
             self.conn.execute("DELETE FROM launch_events WHERE id < (SELECT COALESCE(MAX(id),0)-3000 FROM launch_events)")
-            self.conn.commit()
+            self._commit()
 
     def save_candidates(self, cycle_id: str, rows: list[dict[str, Any]]):
         stamp = iso_now()
@@ -183,7 +204,7 @@ class Database:
             )
             # Keep a rolling cap on scanner history so the local ledger stays bounded.
             self.conn.execute("DELETE FROM candidate_snapshots WHERE id < (SELECT COALESCE(MAX(id),0)-250000 FROM candidate_snapshots)")
-            self.conn.commit()
+            self._commit()
 
     def latest_candidates(self) -> list[dict[str, Any]]:
         with self.lock:
@@ -191,7 +212,7 @@ class Database:
             if not latest:
                 return []
             rows = self.conn.execute(
-                "SELECT payload FROM candidate_snapshots WHERE cycle_id=? ORDER BY id DESC",
+                "SELECT payload FROM candidate_snapshots WHERE cycle_id=? ORDER BY id ASC",
                 (latest["cycle_id"],),
             ).fetchall()
         out = []
@@ -220,7 +241,7 @@ class Database:
                     pos.get("price_impact_pct"), row.get("url", ""), jdump(risk),
                 ),
             )
-            self.conn.commit()
+            self._commit()
             return int(cur.lastrowid)
 
     def close_trade(self, pos: dict[str, Any], row: dict[str, Any], exit_quote_sol: float,
@@ -237,7 +258,7 @@ class Database:
                     raw_exit_quote_sol - pos["size_sol"], net_pnl_sol, return_pct, reason, pos["trade_id"],
                 ),
             )
-            self.conn.commit()
+            self._commit()
 
     def list_trades(self, limit: int = 5000) -> list[dict[str, Any]]:
         with self.lock:
