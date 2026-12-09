@@ -10,7 +10,10 @@ Run from the SolTrade project folder:
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
+import sqlite3
+from pathlib import Path
 import csv
 import json
 import os
@@ -31,7 +34,8 @@ except Exception:  # scanner still works if the realtime feed package is missing
 
 from soltrade.common import APP_VERSION, DB_PATH, SOLANA_RPC, Settings, fnum, iso_now
 from soltrade.storage import Database
-from soltrade.live import DataProvider
+from soltrade.provider import ApiError
+from soltrade.replay import DEFAULT_LEDGER, advance, open_replay
 from soltrade.strategy import assess_pair
 from soltrade.engine import PaperEngine
 
@@ -51,15 +55,21 @@ GREEN = "#4ade80"
 
 
 class MemePaperProApp:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, replay_path: Path | None = None):
         self.root = root
         self.root.title("SOLTRADE • MEME PAPER PRO")
         self.root.geometry("1500x900")
         self.root.minsize(1180, 720)
         self.root.configure(bg=BG)
-        self.db = Database(DB_PATH)
-        self.provider = DataProvider()
-        self.engine = PaperEngine(self.db, self.provider)
+        self.offline = replay_path is not None
+        self.provider = None
+        if self.offline:
+            self.db = open_replay(replay_path)
+        else:
+            from soltrade.live import DataProvider
+            self.provider = DataProvider()
+            self.db = Database(DB_PATH)
+            self.engine = PaperEngine(self.db, self.provider)
         self.ui_queue: queue.Queue = queue.Queue()
         self.stop_event = threading.Event()
         self.worker_thread: threading.Thread | None = None
@@ -78,7 +88,8 @@ class MemePaperProApp:
         self._setup_style()
         self._build_ui()
         self._load_existing()
-        self.root.after(250, self._drain_queue)
+        if not self.offline:
+            self.root.after(250, self._drain_queue)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.db.add_log("INFO", f"Meme Paper Pro {APP_VERSION} opened. Wallet-less paper mode; transaction signing/submission is not implemented.")
 
@@ -133,7 +144,16 @@ class MemePaperProApp:
         body.grid_columnconfigure(0, minsize=320, weight=0)
         body.grid_columnconfigure(1, weight=1)
         body.grid_rowconfigure(0, weight=1)
-        self._build_sidebar(body)
+        if self.offline:
+            panel = tk.Frame(body, bg=PANEL, padx=14, pady=14)
+            panel.grid(row=0, column=0, sticky="nsew")
+            self.connection_label.configure(text="Offline replay • bundled fixtures")
+            ttk.Label(panel, text="Offline replay", style="Panel.TLabel").pack(anchor="w")
+            ttk.Label(panel, text=self.db.path.name, style="PanelMuted.TLabel").pack(anchor="w")
+            self.step_button = ttk.Button(panel, text="Advance one step", command=self._advance_replay)
+            self.step_button.pack(fill="x", pady=12)
+        else:
+            self._build_sidebar(body)
         main = tk.Frame(body, bg=BG)
         main.grid(row=0, column=1, sticky="nsew", padx=(14, 0))
         self._build_stats(main)
@@ -142,6 +162,20 @@ class MemePaperProApp:
         footer.pack(fill="x")
         tk.Label(footer, text="NO WALLET • NO SIGNING • NO TRANSACTION SUBMISSION", bg="#0a1723", fg=TEAL, font=("Segoe UI Semibold", 9)).pack(side="left")
         tk.Label(footer, text="Scanner coverage is broad but incomplete; quotes and safety heuristics are not guarantees.", bg="#0a1723", fg=MUTED, font=("Segoe UI", 9)).pack(side="right")
+
+    def _advance_replay(self):
+        try:
+            frame = advance(self.db)
+            if frame is None:
+                self._load_existing()
+                self.step_button.state(["disabled"])
+                label = "Replay complete"
+            else:
+                label, result = frame
+                self._render_cycle(result)
+            self.connection_label.configure(text=f"Offline replay • {label}", fg=TEAL)
+        except (ApiError, sqlite3.Error, OSError, ValueError) as exc:
+            messagebox.showerror("Replay error", str(exc), parent=self.root)
 
     def _build_sidebar(self, parent):
         side_container = tk.Frame(parent, bg=PANEL, width=320, highlightbackground=BORDER, highlightthickness=1)
@@ -265,7 +299,8 @@ class MemePaperProApp:
         self.notebook.add(self.scanner_tab, text="  Scanner  ")
         self.notebook.add(self.positions_tab, text="  Open Positions  ")
         self.notebook.add(self.trades_tab, text="  Trade Ledger  ")
-        self.notebook.add(self.launch_tab, text="  Live Launches  ")
+        if not self.offline:
+            self.notebook.add(self.launch_tab, text="  Live Launches  ")
         self.notebook.add(self.logs_tab, text="  System Log  ")
         self.scanner_tree = self._make_tree(self.scanner_tab, [
             ("symbol", "Token", 105), ("score", "Score", 52), ("age", "Age", 65),
@@ -274,7 +309,8 @@ class MemePaperProApp:
             ("status", "Decision / Filter", 305),
         ])
         self.scanner_tree.bind("<<TreeviewSelect>>", self._select_candidate)
-        self.scanner_tree.bind("<Double-1>", self._open_selected_dex)
+        if not self.offline:
+            self.scanner_tree.bind("<Double-1>", self._open_selected_dex)
         self._make_positions_tree()
         self._make_trades_tree()
         self._make_launch_tree()
@@ -399,7 +435,7 @@ class MemePaperProApp:
             settings = self._read_settings()
             key = self.api_key_var.get().strip()
             pp_key = self.pumpportal_key_var.get().strip()
-            rpc_url = DataProvider._validate_rpc_url(self.rpc_url_var.get().strip())
+            rpc_url = self.provider._validate_rpc_url(self.rpc_url_var.get().strip())
             rpc_changed = self.provider.set_rpc_url(rpc_url)
             with self.settings_lock:
                 self.settings = settings
@@ -564,7 +600,7 @@ class MemePaperProApp:
         cash = fnum(state.get("cash_sol"))
         total_pnl = equity - bank
         positions = state.get("positions", {}) or {}
-        self.stat_labels["cash"].configure(text=f"{cash:.4f} SOL")
+        self.stat_labels["cash"].configure(text=f"{cash:.6f} SOL")
         self.stat_labels["equity"].configure(text=f"{equity:.4f}{'*' if stale else ''} SOL")
         self.stat_labels["pnl"].configure(text=f"{total_pnl:+.4f} SOL", fg=GREEN if total_pnl >= 0 else RED)
         realized = fnum(state.get("realized_pnl_sol"))
@@ -596,6 +632,8 @@ class MemePaperProApp:
             status = row.get("entry_status") or ("FILTER PASS" if row.get("qualified") else row.get("rejection", "filtered"))
             if row.get("qualified") and row.get("entry_status") == "NOT CHECKED":
                 status = "FILTER PASS • security/route not checked"
+            if not row.get("qualified") and row.get("rejection"):
+                status = row["rejection"]
             tag = "qualified" if row.get("qualified") else "blocked"
             if str(status).startswith("BLOCKED") or str(status).startswith("NO ENTRY"):
                 tag = "blocked"
@@ -758,6 +796,10 @@ class MemePaperProApp:
             messagebox.showerror("Export failed", str(exc))
 
     def _on_close(self):
+        if self.offline:
+            self.db.close()
+            self.root.destroy()
+            return
         if self.running and not messagebox.askyesno("Stop paper engine?", "Stop scanning and close the dashboard? Open virtual positions will be saved and resumed next time."):
             return
         self.stop_event.set()
@@ -803,15 +845,21 @@ def run_self_test() -> int:
 
 
 def main():
-    import sys
-    if "--self-test" in sys.argv:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--offline", action="store_true", help="Use the bundled replay")
+    parser.add_argument("--db", type=Path, help="Choose an offline replay ledger")
+    args = parser.parse_args()
+    if args.self_test:
         raise SystemExit(run_self_test())
+    if args.db and not args.offline:
+        parser.error("--db requires --offline")
     root = tk.Tk()
     try:
-        app = MemePaperProApp(root)
+        MemePaperProApp(root, (args.db or DEFAULT_LEDGER) if args.offline else None)
         root.mainloop()
     except Exception as exc:
-        messagebox.showerror("Meme Paper Pro could not start", f"{exc}\n\nRun using:\nuv run --with httpx --with websockets python meme_paper_pro.py")
+        messagebox.showerror("Meme Paper Pro could not start", str(exc), parent=root)
         raise
 
 
