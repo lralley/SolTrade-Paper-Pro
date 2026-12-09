@@ -7,19 +7,21 @@ import threading
 import time
 from typing import Any
 from urllib.parse import urlparse
-import httpx
 from soltrade.common import APP_VERSION, DEX_API, JUP_API, SOLANA_RPC, WSOL, fnum, iso_now, pct_change
 
 from soltrade.provider import ApiError
 
 
 class DataProvider:
-    def __init__(self, rpc_url: str | None = None):
-        self.client = httpx.Client(
-            timeout=httpx.Timeout(12.0, connect=6.0),
-            headers={"User-Agent": f"SolTrade-Meme-Paper-Pro/{APP_VERSION}", "Accept": "application/json"},
-            follow_redirects=True,
-        )
+    def __init__(self, rpc_url: str | None = None, *, client=None):
+        if client is None:
+            import httpx
+            client = httpx.Client(
+                timeout=httpx.Timeout(12.0, connect=6.0),
+                headers={"User-Agent": f"SolTrade-Meme-Paper-Pro/{APP_VERSION}", "Accept": "application/json"},
+                follow_redirects=True,
+            )
+        self.client = client
         # RPC URLs can contain provider credentials in their path/query. Keep them
         # in memory only and never include the full URL in logs or exception text.
         self._rpc_lock = threading.RLock()
@@ -191,13 +193,14 @@ class DataProvider:
             raise
         except Exception as exc:
             raise ApiError(f"Jupiter quote request failed: {exc}") from exc
-        out_raw = data.get("outAmount")
-        try:
-            out_raw = int(out_raw)
-        except (TypeError, ValueError):
-            raise ApiError(f"Jupiter returned no usable quote amount (router={data.get('router', '?')})")
-        if out_raw <= 0:
-            raise ApiError("Jupiter quote returned zero output")
+        if not isinstance(data, dict):
+            raise ApiError("Jupiter quote response must be an object")
+        amount = data.get("outAmount")
+        if isinstance(amount, str) and amount.isascii() and amount.isdecimal() and len(amount) <= 20:
+            amount = int(amount)
+        if type(amount) is not int or not 0 < amount < 2**64:
+            raise ApiError("Jupiter quote has an invalid output amount")
+        out_raw = amount
         raw_impact = pct_change(data.get("priceImpactPct"))
         # Jupiter-style impact values are commonly fractional ratios (e.g. 0.01 = 1%).
         impact_pct = raw_impact * 100.0 if raw_impact is not None else None
