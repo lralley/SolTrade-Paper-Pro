@@ -6,8 +6,7 @@ from pathlib import Path
 
 from soltrade.common import Settings
 from soltrade.provider import ApiError
-from soltrade.replay import advance
-from soltrade.storage import Database
+from soltrade.replay import DEFAULT_LEDGER, advance, open_replay
 
 
 def candidates(rows):
@@ -29,21 +28,12 @@ def portfolio(db):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["step", "scan", "portfolio", "history"])
-    parser.add_argument("--db", type=Path, default=Path("offline-replay.db"),
+    parser.add_argument("--db", type=Path, default=DEFAULT_LEDGER,
                         help="Path to a dedicated replay ledger (default: offline-replay.db)")
     args = parser.parse_args(argv)
     try:
-        if args.db.exists() and args.db.stat().st_size:
-            source = sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)
-            try:
-                tag = source.execute("SELECT value FROM meta WHERE key='replay_format'").fetchone()
-                if tag != ("1",):
-                    raise ValueError("Choose a dedicated replay database or a new file.")
-            finally:
-                source.close()
-        db = Database(args.db)
+        db = open_replay(args.db)
         try:
-            db.set_meta("replay_format", 1)
             if args.command == "step":
                 result = advance(db)
                 if result is None:
