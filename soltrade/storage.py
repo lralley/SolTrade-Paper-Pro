@@ -1,3 +1,4 @@
+# I acknowledge the use of ChatGPT (OpenAI, https://chatgpt.com/) to assist with testing the offline demo
 """SQLite paper-trading ledger and state persistence."""
 from __future__ import annotations
 
