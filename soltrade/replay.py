@@ -1,3 +1,4 @@
+# I acknowledge the use of ChatGPT (OpenAI, https://chatgpt.com/) to assist with testing the offline demo
 """Offline synthetic market and resumable replay session."""
 import json
 import sqlite3
