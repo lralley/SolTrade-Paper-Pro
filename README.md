@@ -1,10 +1,41 @@
 # SolTrade Paper Pro
 
-SolTrade Paper Pro simulates a Solana token portfolio in Python. The scanner scores candidates, applies liquidity and risk checks, and records simulated entries and exits in SQLite. All trading uses virtual funds. The application has no wallet connection, signing or transaction submission.
+SolTrade Paper Pro is a Python bot that discovers active Solana tokens, scores candidates and automatically opens and closes simulated positions using live quotes. The Tkinter dashboard monitors the market while it is running. All funds are virtual and the trade ledger is stored locally in SQLite. The application does not connect to a wallet, sign transactions or submit trades.
+
+## Open the project on Windows
+
+Install [Python 3.10 or later](https://www.python.org/downloads/) with Tkinter and SQLite. [Download the repository ZIP](https://github.com/lralley/SolTrade-Paper-Pro/archive/refs/heads/main.zip), extract it, and open the inner folder containing `meme_paper_pro.py`, `soltrade` and `tests`. Click the File Explorer address bar, type `cmd` and press Enter. Run all commands below in this folder. If Windows uses the Python launcher, substitute `py` for commands beginning with `python`.
+
+- [Start live paper trading](#start-live-paper-trading) to scan current markets in the GUI.
+- [Run the offline assessment demo](#run-the-offline-assessment-demo) to exercise the same trading rules with bundled data in the GUI and CLI.
+- [Run the offline tests](#run-the-offline-tests) to check the implementation without provider credentials.
+
+## Start live paper trading
+
+### Get your live credentials
+
+| Provider | How to get the value | Where it goes |
+| --- | --- | --- |
+| Jupiter | Sign in to the [Jupiter Developer Portal](https://developers.jup.ag/portal), generate an API key and copy it. This bot requires a key to use live quotes for automatic paper entries and exits. | Paste the key in **Jupiter API key (quote-only)**. |
+| Helius (optional) | Sign in to the [Helius Dashboard](https://dashboard.helius.dev/), create or select a project and copy its **Mainnet HTTPS RPC endpoint**, including its API key. The app can also use the default public Solana RPC endpoint. | Paste the **full URL** in **Solana RPC endpoint**. The bot uses it to check token authorities and concentration. |
+
+Keep both values private, including the full Helius URL. Exclude them from GitHub, screenshots and the assessment video.
+
+### Launch the dashboard
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run:
+
+```cmd
+uv run --with httpx --with websockets python ".\meme_paper_pro.py"
+```
+
+On macOS or Linux, use `meme_paper_pro.py` as the script path. The first live launch may download dependencies. Enter the credentials above, enable **Auto paper entries**, keep **Strict RPC safety gate** enabled, click **Apply settings**, then **Start Paper Engine**. Leave the dashboard running to monitor open positions. Check the scanner for scores and rejection reasons. A scan may produce zero trades when the filters, safety checks or quote requirements fail. Closing the application stops monitoring and preserves its ledger.
+
+**Optional one-time setup on Windows.** Search Start for **Edit environment variables for your account**. Under **User variables**, add `JUPITER_API_KEY` with your Jupiter key and, if using Helius, `SOLANA_RPC_URL` with your full HTTPS RPC URL. Close the dashboard and terminal, open a fresh Command Prompt and relaunch. The dashboard loads these values at startup.
 
 ## Run the offline assessment demo
 
-Use Python 3.10 or later with SQLite and Tkinter. Extract the submission ZIP or download and extract the repository, then open a terminal in the folder containing `meme_paper_pro.py`. The offline demo uses the standard library and the bundled market data. It requires no package downloads, credentials or network connection once Python and the source are on the machine. On Windows, substitute `py` for `python` if your installation uses the Python launcher.
+Once Python and the source are installed, the offline demo runs with the standard library and bundled market data. You can skip uv, all provider setup and the live launch command.
 
 **Start in the GUI.** Choose a fresh ledger filename for the first run.
 
@@ -49,9 +80,9 @@ The shared engine selects the most liquid pool for each discovered token and ran
 | `soltrade/replay.py`, `soltrade/fixtures/session.json` | Synthetic quotes, two replay snapshots and session progression |
 | `soltrade/storage.py` | SQLite persistence for candidates, positions, balances and trades |
 
-The reproducible CLI and GUI demonstration uses synthetic quotes. Its return illustrates how the program accounts for a trade. It provides no estimate of real-world performance. The original GUI also offers optional live-data scanning. With internet access and uv installed, launch it using `uv run --with httpx --with websockets python meme_paper_pro.py`. The accompanying v1.1 guide describes optional provider setup.
+The reproducible CLI and GUI demonstration uses synthetic quotes. Its return illustrates how the program accounts for a trade. It provides no estimate of real-world performance.
 
-## Tests
+## Run the offline tests
 
 ```shell
 python -m unittest discover -s tests -v
