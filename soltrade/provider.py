@@ -1,3 +1,4 @@
+# I acknowledge the use of ChatGPT (OpenAI, https://chatgpt.com/) to assist with testing the offline demo
 """Market data required by the paper engine."""
 from __future__ import annotations
 
