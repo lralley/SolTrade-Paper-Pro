@@ -1,3 +1,4 @@
+# I acknowledge the use of ChatGPT (OpenAI, https://chatgpt.com/) to assing with testing the offline demo
 """Settings, shared values and conversion functions."""
 from __future__ import annotations
 
