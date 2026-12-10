@@ -1,3 +1,4 @@
+# I acknowledge the use of ChatGPT (OpenAI, https://chatgpt.com/) to assist with testing the offline demo.
 """Read-only live market data, token audits and quote access."""
 from __future__ import annotations
 
