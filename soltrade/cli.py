@@ -1,3 +1,4 @@
+# I acknowledge the use of ChatGPT (OpenAI, https://chatgpt.com/) to assist with testing the offline demo.
 """Run a bundled paper-trading replay using Python's standard library."""
 import argparse
 import sqlite3
