@@ -1,3 +1,4 @@
+# I acknowledge the use of ChatGPT (OpenAI, https://chatgpt.com/) to assist with testing the offline demo
 """Pair qualification and ranking inputs."""
 from __future__ import annotations
 
